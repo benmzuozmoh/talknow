@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TalkNow - دردشة فورية</title>
+    <link rel="stylesheet" href="./styles.css">
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <!-- Babel -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- Firebase Compat (Easier for direct HTML usage without build step) -->
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-analytics-compat.js"></script>
+
+    <!-- Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        // Firebase Config
+        const firebaseConfig = {
+            apiKey: "AIzaSyBm8c-GJhwnzV2m0gmInPWXIh3x0fIKE1Y",
+            authDomain: "rizonxa.firebaseapp.com",
+            projectId: "rizonxa",
+            storageBucket: "rizonxa.firebasestorage.app",
+            messagingSenderId: "741835588298",
+            appId: "1:741835588298:web:8fdc3067bb734da5a9aa33",
+            measurementId: "G-LD779EKM20"
+        };
+
+        // Initialize Firebase
+        firebase.initializeApp(firebaseConfig);
+        const auth = firebase.auth();
+        const db = firebase.database();
+
+        // تعطيل App Check لحل مشكلة الدخول
+        try {
+            if (firebase.appCheck) {
+                firebase.appCheck().activate('6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI', true);
+            }
+        } catch (e) {
+            console.log('App Check disabled');
+        }
+
+        const { useState, useEffect, useRef } = React;
+
+        // --- COMPONENTS ---
+
+        function Login({ onLogin }) {
+            const [view, setView] = useState('main'); // main, email, register, guest
+            const [formData, setFormData] = useState({
+                email: '',
+                password: '',
+                name: ''
+            });
+            const [error, setError] = useState('');
+            const [loading, setLoading] = useState(false);
+
+            const handleChange = (e) => {
+                setFormData({ ...formData, [e.target.name]: e.target.value });
+                setError('');
+            };
+
+            // --- GUEST LOGIN ---
+            const handleGuestLogin = async (e) => {
+                e.preventDefault();
+                if (!formData.name.trim()) {
+                    setError('الرجاء كتابة اسم مستعار');
+                    return;
+                }
+                setLoading(true);
+                try {
+                    const { user } = await auth.signInAnonymously();
+                    await db.ref(`users/${user.uid}`).set({
+                        username: 'guest_' + user.uid.slice(0, 5),
+                        displayName: formData.name,
+                        status: 'online',
+                        uid: user.uid,
+                        isGuest: true
+                    });
+                } catch (err) {
+                    console.error(err);
+                    setError('فشل الدخول كضيف: ' + err.message);
+                    setLoading(false);
+                }
+            };
+
+            // --- EMAIL REGISTER ---
+            const handleRegister = async (e) => {
+                e.preventDefault();
+                if (!formData.email || !formData.password || !formData.name) {
+                    setError('جميع الحقول مطلوبة');
+                    return;
+                }
+                setLoading(true);
+                try {
+                    const { user } = await auth.createUserWithEmailAndPassword(formData.email, formData.password);
+                    await db.ref(`users/${user.uid}`).set({
+                        username: formData.email.split('@')[0],
+                        displayName: formData.name,
+                        email: formData.email,
+                        status: 'online',
+                        uid: user.uid
+                    });
+                } catch (err) {
+                    setError(mapAuthError(err));
+                    setLoading(false);
+                }
+            };
+
+            // --- EMAIL LOGIN ---
+            const handleEmailLogin = async (e) => {
+                e.preventDefault();
+                if (!formData.email || !formData.password) {
+                    setError('البريد وكلمة المرور مطلوبان');
+                    return;
+                }
+                setLoading(true);
+                try {
+                    await auth.signInWithEmailAndPassword(formData.email, formData.password);
+                } catch (err) {
+                    setError(mapAuthError(err));
+                    setLoading(false);
+                }
+            };
+
+            const mapAuthError = (err) => {
+                if (err.code === 'auth/email-already-in-use') return 'البريد مستخدم بالفعل';
+                if (err.code === 'auth/wrong-password') return 'كلمة المرور غير صحيحة';
+                if (err.code === 'auth/user-not-found') return 'البريد غير مسجل';
+                if (err.code === 'auth/weak-password') return 'كلمة المرور ضعيفة';
+                if (err.code === 'auth/invalid-email') return 'البريد غير صالح';
+                return err.message;
+            };
+
+            return (
+                <div className="auth-container">
+                    <div className="auth-header">
+                        <h1>TalkNow</h1>
+                        <p>
+                            {view === 'main' && 'اختر طريقة الدخول'}
+                            {view === 'email' && 'تسجيل الدخول'}
+                            {view === 'register' && 'إنشاء حساب جديد'}
+                            {view === 'guest' && 'دخول كضيف'}
+                        </p>
+                    </div>
+
+                    {error && <div className="error-msg">{error}</div>}
+
+                    {view === 'main' && (
+                        <div className="auth-buttons" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                            <button className="btn btn-primary" onClick={() => setView('email')}>
+                                <i className="fas fa-envelope"></i> دخول عبر البريد
+                            </button>
+
+                            <button className="btn btn-secondary" onClick={() => setView('guest')}>
+                                <i className="fas fa-user-secret"></i> دخول كضيف
+                            </button>
+                        </div>
+                    )}
+
+                    {view === 'guest' && (
+                        <form onSubmit={handleGuestLogin}>
+                            <div className="form-group">
+                                <label>الاسم المستعار</label>
+                                <input
+                                    type="text"
+                                    name="name"
+                                    value={formData.name}
+                                    onChange={handleChange}
+                                    placeholder="اكتب اسمك هنا"
+                                    autoFocus
+                                />
+                            </div>
+                            <button type="submit" className="btn btn-primary" disabled={loading}>
+                                {loading ? <i className="fas fa-spinner fa-spin"></i> : 'بدء الدردشة'}
+                            </button>
+                            <button type="button" className="btn btn-secondary" onClick={() => setView('main')}>
+                                رجوع
+                            </button>
+                        </form>
+                    )}
+
+                    {(view === 'email' || view === 'register') && (
+                        <form onSubmit={view === 'email' ? handleEmailLogin : handleRegister}>
+                            {view === 'register' && (
+                                <div className="form-group">
+                                    <label>الاسم</label>
+                                    <input
+                                        type="text"
+                                        name="name"
+                                        value={formData.name}
+                                        onChange={handleChange}
+                                        placeholder="اسمك الظاهر"
+                                    />
+                                </div>
+                            )}
+                            <div className="form-group">
+                                <label>البريد الإلكتروني</label>
+                                <input
+                                    type="email"
+                                    name="email"
+                                    value={formData.email}
+                                    onChange={handleChange}
+                                    placeholder="name@example.com"
+                                    dir="ltr"
+                                />
+                            </div>
+                            <div className="form-group">
+                                <label>كلمة المرور</label>
+                                <input
+                                    type="password"
+                                    name="password"
+                                    value={formData.password}
+                                    onChange={handleChange}
+                                    placeholder="******"
+                                    dir="ltr"
+                                />
+                            </div>
+
+                            <button type="submit" className="btn btn-primary" disabled={loading}>
+                                {loading ? <i className="fas fa-spinner fa-spin"></i> : (view === 'email' ? 'دخول' : 'تسجيل')}
+                            </button>
+
+                            <div style={{ textAlign: 'center', marginTop: '1rem', fontSize: '0.9rem' }}>
+                                {view === 'email' ? (
+                                    <span style={{ color: '#94a3b8', cursor: 'pointer' }} onClick={() => setView('register')}>
+                                        ليس لديك حساب؟ سجل الآن
+                                    </span>
+                                ) : (
+                                    <span style={{ color: '#94a3b8', cursor: 'pointer' }} onClick={() => setView('email')}>
+                                        لديك حساب بالفعل؟ دخول
+                                    </span>
+                                )}
+                            </div>
+
+                            <button type="button" className="btn btn-secondary" onClick={() => setView('main')}>
+                                رجوع
+                            </button>
+                        </form>
+                    )}
+                </div>
+            );
+        }
+
+        function Chat({ user }) {
+            const [messages, setMessages] = useState([]);
+            const [newMessage, setNewMessage] = useState('');
+            const [userProfile, setUserProfile] = useState(null);
+            const [showProfile, setShowProfile] = useState(false);
+            const [editProfile, setEditProfile] = useState({ displayName: '', bio: '', photoURL: '' });
+            const [contextMenu, setContextMenu] = useState({ show: false, x: 0, y: 0, messageId: null });
+            const [replyTo, setReplyTo] = useState(null);
+            const messagesEndRef = useRef(null);
+
+            useEffect(() => {
+                // Fetch current user profile
+                db.ref(`users/${user.uid}`).on('value', snapshot => {
+                    const profile = snapshot.val();
+                    setUserProfile(profile);
+                    setEditProfile({
+                        displayName: profile?.displayName || '',
+                        bio: profile?.bio || '',
+                        photoURL: profile?.photoURL || ''
+                    });
+                });
+
+                // Listen for messages
+                const messagesRef = db.ref('messages');
+                messagesRef.limitToLast(100).on('value', (snapshot) => {
+                    const data = snapshot.val();
+                    if (data) {
+                        const messageList = Object.entries(data).map(([id, msg]) => ({
+                            id,
+                            ...msg
+                        }));
+                        setMessages(messageList);
+                    } else {
+                        setMessages([]);
+                    }
+                });
+
+                // Close context menu on click
+                const handleClick = () => setContextMenu({ show: false, x: 0, y: 0, messageId: null });
+                document.addEventListener('click', handleClick);
+
+                return () => {
+                    messagesRef.off();
+                    db.ref(`users/${user.uid}`).off();
+                    document.removeEventListener('click', handleClick);
+                };
+            }, [user]);
+
+            useEffect(() => {
+                messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+            }, [messages]);
+
+            const sendMessage = async (e) => {
+                e.preventDefault();
+                if (!newMessage.trim() || !userProfile) return;
+
+                const messageData = {
+                    text: newMessage,
+                    sender: userProfile.displayName || userProfile.username,
+                    uid: user.uid,
+                    photoURL: userProfile.photoURL || '',
+                    timestamp: firebase.database.ServerValue.TIMESTAMP,
+                    replyTo: replyTo ? {
+                        text: replyTo.text,
+                        sender: replyTo.sender
+                    } : null
+                };
+
+                await db.ref('messages').push(messageData);
+                setNewMessage('');
+                setReplyTo(null);
+            };
+
+            const handleLogout = () => {
+                auth.signOut();
+            };
+
+            const formatTime = (timestamp) => {
+                if (!timestamp) return '';
+                return new Date(timestamp).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+            };
+
+            const handleContextMenu = (e, messageId, message) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setContextMenu({
+                    show: true,
+                    x: e.clientX,
+                    y: e.clientY,
+                    messageId,
+                    message
+                });
+            };
+
+            const deleteMessage = async (messageId) => {
+                await db.ref(`messages/${messageId}`).remove();
+                setContextMenu({ show: false, x: 0, y: 0, messageId: null });
+            };
+
+            const copyMessage = (text) => {
+                navigator.clipboard.writeText(text);
+                setContextMenu({ show: false, x: 0, y: 0, messageId: null });
+            };
+
+            const replyToMessage = (message) => {
+                setReplyTo(message);
+                setContextMenu({ show: false, x: 0, y: 0, messageId: null });
+            };
+
+            const updateProfile = async () => {
+                await db.ref(`users/${user.uid}`).update({
+                    displayName: editProfile.displayName,
+                    bio: editProfile.bio,
+                    photoURL: editProfile.photoURL
+                });
+                setShowProfile(false);
+            };
+
+            return (
+                <div className="chat-container">
+                    <div className="chat-header">
+                        <div className="chat-title" onClick={() => setShowProfile(true)} style={{ cursor: 'pointer' }}>
+                            {userProfile?.photoURL && (
+                                <img src={userProfile.photoURL} alt="Profile" style={{ width: '36px', height: '36px', borderRadius: '50%', objectFit: 'cover' }} />
+                            )}
+                            <div>
+                                <h2>{userProfile?.displayName || 'الغرفة العامة'}</h2>
+                                {userProfile?.bio && <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: 0 }}>{userProfile.bio}</p>}
+                            </div>
+                        </div>
+                        <button onClick={handleLogout} className="logout-btn">
+                            <i className="fas fa-sign-out-alt"></i> خروج
+                        </button>
+                    </div>
+
+                    <div className="messages-area">
+                        {messages.map((msg) => {
+                            const isOwn = msg.uid === user.uid;
+                            return (
+                                <div
+                                    key={msg.id}
+                                    className={`message ${isOwn ? 'own' : 'other'}`}
+                                    onContextMenu={(e) => handleContextMenu(e, msg.id, msg)}
+                                >
+                                    {!isOwn && (
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+                                            {msg.photoURL && (
+                                                <img src={msg.photoURL} alt="" style={{ width: '24px', height: '24px', borderRadius: '50%', objectFit: 'cover' }} />
+                                            )}
+                                            <div className="message-sender">{msg.sender}</div>
+                                        </div>
+                                    )}
+                                    {msg.replyTo && (
+                                        <div style={{
+                                            background: 'rgba(255,255,255,0.1)',
+                                            padding: '6px 10px',
+                                            borderRadius: '8px',
+                                            marginBottom: '6px',
+                                            borderLeft: '3px solid rgba(255,255,255,0.3)',
+                                            fontSize: '0.8rem',
+                                            opacity: 0.8
+                                        }}>
+                                            <div style={{ fontWeight: 600, marginBottom: '2px' }}>{msg.replyTo.sender}</div>
+                                            <div>{msg.replyTo.text}</div>
+                                        </div>
+                                    )}
+                                    <div className="message-content">{msg.text}</div>
+                                    <div className="message-time">{formatTime(msg.timestamp)}</div>
+                                </div>
+                            );
+                        })}
+                        <div ref={messagesEndRef} />
+                    </div>
+
+                    {replyTo && (
+                        <div style={{
+                            padding: '10px 16px',
+                            background: 'rgba(30,30,30,0.8)',
+                            borderTop: '1px solid rgba(255,255,255,0.05)',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center'
+                        }}>
+                            <div>
+                                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>رد على {replyTo.sender}</div>
+                                <div style={{ fontSize: '0.85rem', marginTop: '2px' }}>{replyTo.text}</div>
+                            </div>
+                            <button onClick={() => setReplyTo(null)} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>
+                                <i className="fas fa-times"></i>
+                            </button>
+                        </div>
+                    )}
+
+                    <form className="input-area" onSubmit={sendMessage}>
+                        <input
+                            type="text"
+                            className="message-input"
+                            placeholder="اكتب رسالتك هنا..."
+                            value={newMessage}
+                            onChange={(e) => setNewMessage(e.target.value)}
+                        />
+                        <button type="submit" className="send-btn">
+                            <i className="fas fa-paper-plane"></i>
+                        </button>
+                    </form>
+
+                    {/* Context Menu */}
+                    {contextMenu.show && (
+                        <div
+                            className="context-menu"
+                            style={{
+                                position: 'fixed',
+                                top: contextMenu.y,
+                                left: contextMenu.x,
+                                background: 'rgba(20,20,20,0.95)',
+                                backdropFilter: 'blur(20px)',
+                                border: '1px solid rgba(255,255,255,0.1)',
+                                borderRadius: '12px',
+                                padding: '8px',
+                                zIndex: 1000,
+                                minWidth: '150px',
+                                boxShadow: '0 8px 32px rgba(0,0,0,0.5)'
+                            }}
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            <div
+                                className="context-menu-item"
+                                onClick={() => replyToMessage(contextMenu.message)}
+                                style={{
+                                    padding: '10px 12px',
+                                    cursor: 'pointer',
+                                    borderRadius: '8px',
+                                    transition: 'all 0.2s',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '10px',
+                                    fontSize: '0.9rem'
+                                }}
+                                onMouseEnter={(e) => e.target.style.background = 'rgba(255,255,255,0.1)'}
+                                onMouseLeave={(e) => e.target.style.background = 'transparent'}
+                            >
+                                <i className="fas fa-reply"></i> رد
+                            </div>
+                            <div
+                                className="context-menu-item"
+                                onClick={() => copyMessage(contextMenu.message.text)}
+                                style={{
+                                    padding: '10px 12px',
+                                    cursor: 'pointer',
+                                    borderRadius: '8px',
+                                    transition: 'all 0.2s',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '10px',
+                                    fontSize: '0.9rem'
+                                }}
+                                onMouseEnter={(e) => e.target.style.background = 'rgba(255,255,255,0.1)'}
+                                onMouseLeave={(e) => e.target.style.background = 'transparent'}
+                            >
+                                <i className="fas fa-copy"></i> نسخ
+                            </div>
+                            {contextMenu.message.uid === user.uid && (
+                                <div
+                                    className="context-menu-item"
+                                    onClick={() => deleteMessage(contextMenu.messageId)}
+                                    style={{
+                                        padding: '10px 12px',
+                                        cursor: 'pointer',
+                                        borderRadius: '8px',
+                                        transition: 'all 0.2s',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: '10px',
+                                        fontSize: '0.9rem',
+                                        color: '#ff4444'
+                                    }}
+                                    onMouseEnter={(e) => e.target.style.background = 'rgba(255,68,68,0.1)'}
+                                    onMouseLeave={(e) => e.target.style.background = 'transparent'}
+                                >
+                                    <i className="fas fa-trash"></i> حذف
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {/* Profile Modal */}
+                    {showProfile && (
+                        <div style={{
+                            position: 'fixed',
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            background: 'rgba(0,0,0,0.8)',
+                            backdropFilter: 'blur(10px)',
+                            display: 'flex',
+                            justifyContent: 'center',
+                            alignItems: 'center',
+                            zIndex: 1000
+                        }} onClick={() => setShowProfile(false)}>
+                            <div style={{
+                                background: 'rgba(20,20,20,0.95)',
+                                backdropFilter: 'blur(30px)',
+                                border: '1px solid rgba(255,255,255,0.1)',
+                                borderRadius: '20px',
+                                padding: '2rem',
+                                maxWidth: '400px',
+                                width: '90%',
+                                boxShadow: '0 20px 60px rgba(0,0,0,0.5)'
+                            }} onClick={(e) => e.stopPropagation()}>
+                                <h2 style={{ marginBottom: '1.5rem', textAlign: 'center' }}>الملف الشخصي</h2>
+
+                                <div style={{ textAlign: 'center', marginBottom: '1.5rem' }}>
+                                    {editProfile.photoURL ? (
+                                        <img src={editProfile.photoURL} alt="Profile" style={{
+                                            width: '100px',
+                                            height: '100px',
+                                            borderRadius: '50%',
+                                            objectFit: 'cover',
+                                            border: '3px solid rgba(255,255,255,0.1)'
+                                        }} />
+                                    ) : (
+                                        <div style={{
+                                            width: '100px',
+                                            height: '100px',
+                                            borderRadius: '50%',
+                                            background: 'rgba(255,255,255,0.1)',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            margin: '0 auto',
+                                            fontSize: '2rem'
+                                        }}>
+                                            <i className="fas fa-user"></i>
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div className="form-group">
+                                    <label>رابط الصورة الشخصية</label>
+                                    <input
+                                        type="url"
+                                        value={editProfile.photoURL}
+                                        onChange={(e) => setEditProfile({ ...editProfile, photoURL: e.target.value })}
+                                        placeholder="https://example.com/photo.jpg"
+                                        dir="ltr"
+                                    />
+                                </div>
+
+                                <div className="form-group">
+                                    <label>الاسم</label>
+                                    <input
+                                        type="text"
+                                        value={editProfile.displayName}
+                                        onChange={(e) => setEditProfile({ ...editProfile, displayName: e.target.value })}
+                                        placeholder="اسمك"
+                                    />
+                                </div>
+
+                                <div className="form-group">
+                                    <label>الحالة (Bio)</label>
+                                    <input
+                                        type="text"
+                                        value={editProfile.bio}
+                                        onChange={(e) => setEditProfile({ ...editProfile, bio: e.target.value })}
+                                        placeholder="مثال: متاح"
+                                    />
+                                </div>
+
+                                <button onClick={updateProfile} className="btn btn-primary">
+                                    <i className="fas fa-save"></i> حفظ
+                                </button>
+                                <button onClick={() => setShowProfile(false)} className="btn btn-secondary">
+                                    إلغاء
+                                </button>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        function App() {
+            const [user, setUser] = useState(null);
+            const [loading, setLoading] = useState(true);
+
+            useEffect(() => {
+                const unsubscribe = auth.onAuthStateChanged((u) => {
+                    setUser(u);
+                    setLoading(false);
+                });
+                return unsubscribe;
+            }, []);
+
+            if (loading) {
+                return (
+                    <div className="auth-container" style={{ textAlign: 'center', background: 'transparent', border: 'none', boxShadow: 'none' }}>
+                        <i className="fas fa-circle-notch fa-spin fa-3x" style={{ color: 'var(--primary)' }}></i>
+                    </div>
+                );
+            }
+
+            return (
+                <>
+                    {!user ? <Login /> : <Chat user={user} />}
+                </>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+
+</html>
